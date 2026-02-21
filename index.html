@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>DOREI HUB - STUDY & QUIZ</title>
+    <style>
+        body { background: #fdfdfd; color: #333; font-family: 'Helvetica Neue', Arial, sans-serif; margin: 0; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+        header { width: 100%; padding: 30px 0; text-align: center; background: #fff; border-bottom: 1px solid #f0f0f0; }
+        
+        /* タイマーエリア */
+        .timer-container { margin: 20px; padding: 20px; background: #fff; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); text-align: center; width: 300px; }
+        #timer-display { font-size: 48px; font-weight: bold; color: #ff6b6b; margin-bottom: 10px; }
+        .timer-btn { background: #ff6b6b; color: #fff; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; }
+
+        /* クイズエリア */
+        .quiz-container { width: 90%; max-width: 600px; background: #fff; padding: 30px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); margin-bottom: 50px; }
+        .level-selector { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-bottom: 20px; }
+        .level-btn { border: 1px solid #00d2ff; background: #fff; color: #00d2ff; padding: 8px 15px; border-radius: 20px; cursor: pointer; transition: 0.3s; }
+        .level-btn.active { background: #00d2ff; color: #fff; }
+        
+        #quiz-screen { display: none; }
+        .question { font-size: 20px; font-weight: bold; margin-bottom: 20px; }
+        .options { display: grid; gap: 10px; }
+        .option-btn { padding: 15px; border: 1px solid #ddd; border-radius: 10px; background: #f9f9f9; cursor: pointer; text-align: left; }
+        .option-btn:hover { background: #f0faff; border-color: #00d2ff; }
+        
+        #score-display { margin-top: 10px; font-weight: bold; color: #00d2ff; font-size: 24px; }
+        
+        /* 演出 */
+        #feedback { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 80px; font-weight: bold; pointer-events: none; opacity: 0; z-index: 1000; }
+        .correct { color: #ff4757; animation: pop 0.8s ease-out; }
+        @keyframes pop { 0% { opacity: 0; scale: 0.5; } 50% { opacity: 1; scale: 1.2; } 100% { opacity: 0; scale: 1; } }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>STUDENT <b>SMART</b></h1>
+    <div id="score-display">SCORE: 0 / 0</div>
+</header>
+
+<div class="timer-container">
+    <div class="category" style="font-size: 10px; color: #aaa;">FOCUS TIMER</div>
+    <div id="timer-display">25:00</div>
+    <button class="timer-btn" onclick="toggleTimer()" id="timerBtn">START</button>
+</div>
+
+<div class="quiz-container">
+    <div id="setup-screen">
+        <h2 style="text-align:center;">学年を選んでスタート</h2>
+        <div class="level-selector">
+            <button class="level-btn" onclick="startQuiz('中1', 10)">中1</button>
+            <button class="level-btn" onclick="startQuiz('中2', 10)">中2</button>
+            <button class="level-btn" onclick="startQuiz('中3', 20)">中3 (受験)</button>
+            <button class="level-btn" onclick="startQuiz('高1', 10)">高1</button>
+            <button class="level-btn" onclick="startQuiz('高2', 10)">高2</button>
+            <button class="level-btn" onclick="startQuiz('高3', 20)">高3 (受験)</button>
+        </div>
+    </div>
+
+    <div id="quiz-screen">
+        <div id="level-label" style="color:#aaa; margin-bottom:10px;"></div>
+        <div class="question" id="questionText"></div>
+        <div class="options" id="optionsContainer"></div>
+    </div>
+</div>
+
+<div id="feedback">ピンポン！</div>
+
+<script>
+    // --- タイマー処理 ---
+    let timeLeft = 1500;
+    let timerId = null;
+    function toggleTimer() {
+        const btn = document.getElementById('timerBtn');
+        if (timerId) {
+            clearInterval(timerId);
+            timerId = null;
+            btn.innerText = "START";
+        } else {
+            timerId = setInterval(() => {
+                timeLeft--;
+                const m = Math.floor(timeLeft / 60);
+                const s = timeLeft % 60;
+                document.getElementById('timer-display').innerText = `${m}:${s < 10 ? '0' : ''}${s}`;
+                if (timeLeft <= 0) clearInterval(timerId);
+            }, 1000);
+            btn.innerText = "PAUSE";
+        }
+    }
+
+    // --- クイズデータ (サンプル) ---
+    const quizData = {
+        "中1": [{q: "「私は学生です」", a: "I am a student.", o: ["I is a student.", "I are a student.", "I am a student."]}],
+        "中3": [{q: "Have you ever ( ) to Kyoto?", a: "been", o: ["went", "gone", "been", "be"]}],
+        "高3": [{q: "It is essential that he ( ) the meeting.", a: "attend", o: ["attends", "attended", "attend", "should be attended"]}]
+    };
+    // 汎用問題(データ不足時用)
+    const generalData = [
+        {q: "Apple の意味は？", a: "りんご", o: ["みかん", "りんご", "ぶどう"]},
+        {q: "Run の意味は？", a: "走る", o: ["歩く", "走る", "止まる"]},
+        {q: "Beautiful の反対は？", a: "Ugly", o: ["Nice", "Ugly", "Happy"]}
+    ];
+
+    let currentLevel = "";
+    let maxQuestions = 10;
+    let currentCount = 0;
+    let correctCount = 0;
+
+    function startQuiz(level, num) {
+        currentLevel = level;
+        maxQuestions = num;
+        currentCount = 0;
+        correctCount = 0;
+        document.getElementById('score-display').innerText = `0 / ${maxQuestions}`;
+        document.getElementById('setup-screen').style.display = "none";
+        document.getElementById('quiz-screen').style.display = "block";
+        document.getElementById('level-label').innerText = `Level: ${level} (${maxQuestions}問挑戦)`;
+        nextQuestion();
+    }
+
+    function nextQuestion() {
+        if (currentCount >= maxQuestions) {
+            alert(`終了！スコア: ${correctCount} / ${maxQuestions}`);
+            location.reload();
+            return;
+        }
+        
+        // ランダム出題 (本来はレベル別DBから引く)
+        const qObj = generalData[Math.floor(Math.random() * generalData.length)];
+        document.getElementById('questionText').innerText = qObj.q;
+        const container = document.getElementById('optionsContainer');
+        container.innerHTML = "";
+        
+        qObj.o.forEach(opt => {
+            const btn = document.createElement('button');
+            btn.className = "option-btn";
+            btn.innerText = opt;
+            btn.onclick = () => checkAnswer(opt, qObj.a);
+            container.appendChild(btn);
+        });
+    }
+
+    function checkAnswer(selected, correct) {
+        currentCount++;
+        if (selected === correct) {
+            correctCount++;
+            showFeedback();
+        }
+        document.getElementById('score-display').innerText = `${correctCount} / ${currentCount}`;
+        nextQuestion();
+    }
+
+    function showFeedback() {
+        const fb = document.getElementById('feedback');
+        fb.className = "correct";
+        fb.style.opacity = "1";
+        setTimeout(() => { fb.style.opacity = "0"; }, 800);
+    }
+</script>
+
+</body>
+</html>
